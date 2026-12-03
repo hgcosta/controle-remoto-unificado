@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Controle remoto estilizado: corpo arredondado, anel direcional laranja e botão central. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FF3A3A3A"
+        android:pathData="M42,26h24a8,8 0,0 1,8 8v40a8,8 0,0 1,-8 8h-24a8,8 0,0 1,-8 -8v-40a8,8 0,0 1,8 -8z" />
+    <path
+        android:fillColor="#FFE8A23A"
+        android:pathData="M54,34a13,13 0,1 1,0 26a13,13 0,1 1,0 -26z" />
+    <path
+        android:fillColor="#FF3A3A3A"
+        android:pathData="M54,41a6,6 0,1 1,0 12a6,6 0,1 1,0 -12z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M44,66h6v6h-6z M51,66h6v6h-6z M58,66h6v6h-6z" />
+</vector>
