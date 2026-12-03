@@ -41,6 +41,8 @@ android {
                 "/META-INF/versions/9/previous-compilation-data.bin",
                 "/META-INF/INDEX.LIST",
                 "/META-INF/DEPENDENCIES",
+                "/META-INF/LICENSE*",
+                "/META-INF/NOTICE*",
             )
         }
     }
@@ -61,7 +63,13 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 
     // Protocolo ADB em Kotlin puro: conversa com o Fire TV Stick pela rede (porta 5555).
-    implementation("dev.mobile:dadb:1.2.7")
+    implementation("dev.mobile:dadb:1.2.7") {
+        // A biblioteca traz o JUnit por engano como dependência; não é necessário no app.
+        exclude(group = "org.junit.jupiter")
+        exclude(group = "org.junit.platform")
+        exclude(group = "org.opentest4j")
+        exclude(group = "org.apiguardian")
+    }
     // WebSocket para a API de controle remoto das TVs Samsung (Tizen).
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 }
