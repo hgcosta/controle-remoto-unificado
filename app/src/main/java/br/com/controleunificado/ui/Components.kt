@@ -250,7 +250,7 @@ fun TargetSelector(target: Target, onChange: (Target) -> Unit, modifier: Modifie
     Row(
         modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Btn).padding(4.dp),
     ) {
-        listOf(Target.FIRE_TV to "Fire TV", Target.SAMSUNG to "TV Samsung").forEach { (t, label) ->
+        listOf(Target.FIRE_TV to "Fire TV", Target.SAMSUNG to "TV").forEach { (t, label) ->
             val selected = t == target
             val color = if (t == Target.FIRE_TV) FireColor else SamsungColor
             Box(

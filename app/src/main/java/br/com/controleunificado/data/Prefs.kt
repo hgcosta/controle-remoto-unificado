@@ -24,6 +24,16 @@ class Prefs(context: Context) {
         get() = str("samsung_mac")
         set(v) = put("samsung_mac", v)
 
+    /** "IR" ou "WIFI"; vazio = ainda não escolhido. */
+    var tvMode: String
+        get() = str("tv_mode")
+        set(v) = put("tv_mode", v)
+
+    /** Índice em IrCodes.sets do controle IR escolhido; -1 = nenhum. */
+    var irSet: Int
+        get() = sp.getInt("ir_set", -1)
+        set(v) = sp.edit().putInt("ir_set", v).apply()
+
     var navTarget: String
         get() = str("nav_target")
         set(v) = put("nav_target", v)

@@ -7,6 +7,9 @@ import br.com.controleunificado.data.Prefs
 import br.com.controleunificado.firetv.FireKeys
 import br.com.controleunificado.firetv.FireTvController
 import br.com.controleunificado.firetv.KnownApps
+import br.com.controleunificado.ir.IrCodes
+import br.com.controleunificado.ir.IrTvController
+import br.com.controleunificado.ir.TvKey
 import br.com.controleunificado.net.NetworkScanner
 import br.com.controleunificado.net.WakeOnLan
 import br.com.controleunificado.net.localIpv4
@@ -22,20 +25,26 @@ import kotlinx.coroutines.withContext
 
 /**
  * Junta os dois controles. Regras de roteamento:
- *  - Liga/desliga TV, entrada (source), volume e mudo → sempre TV Samsung
- *    (se a TV não estiver pareada, volume/mudo caem para o Fire TV via HDMI-CEC).
+ *  - Liga/desliga TV, entrada (source), volume e mudo → sempre a TV, por infravermelho (IR)
+ *    ou pela rede (Samsung), conforme o modo escolhido em Ajustes
+ *    (se a TV não estiver configurada, volume/mudo caem para o Fire TV via HDMI-CEC).
  *  - Mídia (voltar/avançar, play/pause), dormir, teclado, voz e apps → sempre Fire TV.
  *  - Setas, OK, voltar, início, menu, canais e números → o aparelho escolhido no seletor.
  */
 class RemoteViewModel(app: Application) : AndroidViewModel(app) {
 
     enum class Target { FIRE_TV, SAMSUNG }
+    enum class TvMode { IR, WIFI }
     enum class Dir { UP, DOWN, LEFT, RIGHT }
     data class AppEntry(val pkg: String, val label: String)
 
     val prefs = Prefs(app)
     private val fire = FireTvController(app)
     private val tv = SamsungTvController()
+    private val ir = IrTvController(app)
+
+    /** O celular tem emissor infravermelho? */
+    val irAvailable: Boolean = ir.hasEmitter
 
     val fireState = fire.state
     val tvState = tv.state
@@ -61,6 +70,16 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app) {
     private val _tvMac = MutableStateFlow(prefs.samsungMac)
     val tvMac = _tvMac.asStateFlow()
 
+    private val _tvMode = MutableStateFlow(
+        runCatching { TvMode.valueOf(prefs.tvMode) }
+            .getOrDefault(if (ir.hasEmitter) TvMode.IR else TvMode.WIFI),
+    )
+    val tvMode = _tvMode.asStateFlow()
+
+    private val _irSet = MutableStateFlow(prefs.irSet.takeIf { it in IrCodes.sets.indices } ?: -1)
+    /** Índice do controle IR escolhido em [IrCodes.sets]; -1 = nenhum. */
+    val irSet = _irSet.asStateFlow()
+
     private val lastMessageAt = mutableMapOf<String, Long>()
 
     init {
@@ -75,7 +94,7 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app) {
         if (prefs.fireIp.isNotBlank() && fire.state.value.status in idle) fire.connect(prefs.fireIp)
 
         val tvIdle = setOf(SamsungTvController.Status.DESCONECTADO, SamsungTvController.Status.ERRO)
-        if (prefs.samsungIp.isNotBlank() && tv.state.value.status in tvIdle) {
+        if (_tvMode.value == TvMode.WIFI && prefs.samsungIp.isNotBlank() && tv.state.value.status in tvIdle) {
             tv.connect(prefs.samsungIp, prefs.samsungToken.ifBlank { null })
         }
     }
@@ -123,6 +142,27 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun setTvMode(mode: TvMode) {
+        _tvMode.value = mode
+        prefs.tvMode = mode.name
+        if (mode == TvMode.IR) tv.disconnect() else ensureConnected()
+    }
+
+    /** Assistente de IR: envia [key] usando o jogo de códigos [index] sem salvá-lo. */
+    fun irTest(index: Int, key: TvKey = TvKey.POWER) {
+        val set = IrCodes.sets.getOrNull(index) ?: return
+        if (ir.send(set, key) == IrTvController.Result.SEM_EMISSOR) {
+            message("Este celular não tem emissor infravermelho.")
+        }
+    }
+
+    fun irSelect(index: Int) {
+        val set = IrCodes.sets.getOrNull(index) ?: return
+        _irSet.value = index
+        prefs.irSet = index
+        message("Controle IR salvo: ${set.brand}")
+    }
+
     fun setTarget(t: Target) {
         _target.value = t
         prefs.navTarget = t.name
@@ -132,43 +172,47 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app) {
 
     private val toFire get() = _target.value == Target.FIRE_TV
 
-    private fun route(fireCode: Int, tvKey: String) {
-        if (toFire) fireKey(fireCode) else tvKey(tvKey)
+    private fun route(fireCode: Int, key: TvKey) {
+        if (toFire) fireKey(fireCode) else tvKey(key)
     }
 
     fun nav(d: Dir) = when (d) {
-        Dir.UP -> route(FireKeys.DPAD_UP, "KEY_UP")
-        Dir.DOWN -> route(FireKeys.DPAD_DOWN, "KEY_DOWN")
-        Dir.LEFT -> route(FireKeys.DPAD_LEFT, "KEY_LEFT")
-        Dir.RIGHT -> route(FireKeys.DPAD_RIGHT, "KEY_RIGHT")
+        Dir.UP -> route(FireKeys.DPAD_UP, TvKey.UP)
+        Dir.DOWN -> route(FireKeys.DPAD_DOWN, TvKey.DOWN)
+        Dir.LEFT -> route(FireKeys.DPAD_LEFT, TvKey.LEFT)
+        Dir.RIGHT -> route(FireKeys.DPAD_RIGHT, TvKey.RIGHT)
     }
 
-    fun ok() = route(FireKeys.DPAD_CENTER, "KEY_ENTER")
-    fun back() = route(FireKeys.BACK, "KEY_RETURN")
-    fun home() = route(FireKeys.HOME, "KEY_HOME")
-    fun menu() = route(FireKeys.MENU, "KEY_MENU")
-    fun channelUp() = route(FireKeys.CHANNEL_UP, "KEY_CHUP")
-    fun channelDown() = route(FireKeys.CHANNEL_DOWN, "KEY_CHDOWN")
-    fun number(n: Int) = route(FireKeys.number(n), "KEY_$n")
+    fun ok() = route(FireKeys.DPAD_CENTER, TvKey.OK)
+    fun back() = route(FireKeys.BACK, TvKey.BACK)
+    fun home() = route(FireKeys.HOME, TvKey.HOME)
+    fun menu() = route(FireKeys.MENU, TvKey.MENU)
+    fun channelUp() = route(FireKeys.CHANNEL_UP, TvKey.CH_UP)
+    fun channelDown() = route(FireKeys.CHANNEL_DOWN, TvKey.CH_DOWN)
+    fun number(n: Int) = route(FireKeys.number(n), TvKey.number(n))
 
-    // ---------------------------------------------------------------- TV Samsung
+    // ---------------------------------------------------------------- TV (IR ou Samsung)
 
     fun volumeUp() {
-        if (!tv.sendKey("KEY_VOLUP")) fireKey(FireKeys.VOLUME_UP)
+        if (!sendTv(TvKey.VOL_UP)) fireKey(FireKeys.VOLUME_UP)
     }
 
     fun volumeDown() {
-        if (!tv.sendKey("KEY_VOLDOWN")) fireKey(FireKeys.VOLUME_DOWN)
+        if (!sendTv(TvKey.VOL_DOWN)) fireKey(FireKeys.VOLUME_DOWN)
     }
 
     fun mute() {
-        if (!tv.sendKey("KEY_MUTE")) fireKey(FireKeys.VOLUME_MUTE)
+        if (!sendTv(TvKey.MUTE)) fireKey(FireKeys.VOLUME_MUTE)
     }
 
-    fun tvSource() = tvKey("KEY_SOURCE")
+    fun tvSource() = tvKey(TvKey.SOURCE)
 
     fun tvPower() {
-        if (tv.sendKey("KEY_POWER")) return
+        if (_tvMode.value == TvMode.IR) {
+            tvKey(TvKey.POWER)
+            return
+        }
+        if (sendTv(TvKey.POWER)) return
         val mac = prefs.samsungMac
         if (mac.isBlank()) {
             message("TV desconectada e sem MAC salvo. Pareie a TV em Ajustes com ela ligada.")
@@ -191,7 +235,7 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Segurar o botão de energia: desliga a TV e põe o Fire TV para dormir. */
     fun powerOffAll() {
-        tv.sendKey("KEY_POWER")
+        sendTv(TvKey.POWER)
         if (fire.isConnected) fire.key(FireKeys.SLEEP)
         message("Desligando TV e Fire TV")
     }
@@ -241,10 +285,25 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app) {
         return false
     }
 
-    private fun tvKey(key: String) {
-        if (!tv.sendKey(key)) {
-            message("TV Samsung não conectada")
-            ensureConnected()
+    /** Envia para a TV pelo modo escolhido. Retorna false se não deu para enviar. */
+    private fun sendTv(key: TvKey): Boolean = when (_tvMode.value) {
+        TvMode.IR -> {
+            val set = IrCodes.sets.getOrNull(_irSet.value)
+            set != null && ir.send(set, key) == IrTvController.Result.OK
+        }
+        TvMode.WIFI -> tv.sendKey(SAMSUNG_KEYS.getValue(key))
+    }
+
+    private fun tvKey(key: TvKey) {
+        if (sendTv(key)) return
+        when {
+            _tvMode.value == TvMode.WIFI -> {
+                message("TV Samsung não conectada")
+                ensureConnected()
+            }
+            !ir.hasEmitter -> message("Este celular não tem emissor infravermelho. Use o modo Wi-Fi em Ajustes.")
+            _irSet.value !in IrCodes.sets.indices -> message("Configure o controle IR da TV em Ajustes.")
+            else -> message("Este botão não existe no controle IR da TV.")
         }
     }
 
@@ -255,6 +314,17 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app) {
         if (now - last < 2500) return
         lastMessageAt[text] = now
         _events.tryEmit(text)
+    }
+
+    private companion object {
+        /** Nomes das teclas na API de rede das TVs Samsung. */
+        val SAMSUNG_KEYS: Map<TvKey, String> = mapOf(
+            TvKey.POWER to "KEY_POWER", TvKey.VOL_UP to "KEY_VOLUP", TvKey.VOL_DOWN to "KEY_VOLDOWN",
+            TvKey.MUTE to "KEY_MUTE", TvKey.CH_UP to "KEY_CHUP", TvKey.CH_DOWN to "KEY_CHDOWN",
+            TvKey.SOURCE to "KEY_SOURCE", TvKey.MENU to "KEY_MENU", TvKey.HOME to "KEY_HOME",
+            TvKey.UP to "KEY_UP", TvKey.DOWN to "KEY_DOWN", TvKey.LEFT to "KEY_LEFT",
+            TvKey.RIGHT to "KEY_RIGHT", TvKey.OK to "KEY_ENTER", TvKey.BACK to "KEY_RETURN",
+        ) + (0..9).associate { TvKey.number(it) to "KEY_$it" }
     }
 
     override fun onCleared() {

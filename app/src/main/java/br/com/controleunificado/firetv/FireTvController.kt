@@ -4,6 +4,7 @@ import android.content.Context
 import br.com.controleunificado.net.isPortOpen
 import dadb.AdbKeyPair
 import dadb.Dadb
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -15,7 +16,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.io.EOFException
 import java.io.File
+import java.net.SocketException
 import java.text.Normalizer
 
 /**
@@ -82,36 +85,70 @@ class FireTvController(private val context: Context) {
                 )
                 return@launch
             }
-            // Se a conexão demorar, é porque o Fire TV está esperando a autorização na tela.
-            val hint = launch {
-                delay(1500)
-                if (_state.value.status == Status.CONECTANDO) {
-                    _state.value = _state.value.copy(
-                        status = Status.AGUARDANDO_AUTORIZACAO,
-                        message = "Olhe para a TV: marque \"Sempre permitir deste computador\" e toque em OK.",
+            // O Fire TV mostra "Permitir depuração USB?" e, enquanto o usuário não responde, costuma
+            // fechar a conexão (EOFException). Então tentamos de novo até ele permitir ou o tempo acabar.
+            val deadline = System.currentTimeMillis() + AUTH_WAIT_MS
+            var attempt = 0
+            while (true) {
+                attempt++
+                val hint = launch {
+                    delay(1500)
+                    if (_state.value.status == Status.CONECTANDO) {
+                        _state.value = _state.value.copy(
+                            status = Status.AGUARDANDO_AUTORIZACAO,
+                            message = AUTH_HINT,
+                        )
+                    }
+                }
+                var d: Dadb? = null
+                try {
+                    d = Dadb.create(target, PORT, keyPair)
+                    val name = d.shell("settings get global device_name").output.trim()
+                    hint.cancel()
+                    dadb = d
+                    autoReconnectUsed = false
+                    _state.value = State(
+                        Status.CONECTADO,
+                        deviceName = name.takeIf { it.isNotBlank() && it != "null" } ?: "Fire TV",
                     )
+                    return@launch
+                } catch (e: Exception) {
+                    hint.cancel()
+                    try { d?.close() } catch (_: Exception) { }
+                    if (e is CancellationException) throw e
+                    if (closedByDevice(e) && System.currentTimeMillis() < deadline) {
+                        _state.value = State(
+                            Status.AGUARDANDO_AUTORIZACAO,
+                            message = "$AUTH_HINT\nAguardando permissão… (tentativa $attempt)",
+                        )
+                        delay(RETRY_DELAY_MS)
+                        continue
+                    }
+                    _state.value = State(
+                        Status.ERRO,
+                        message = if (closedByDevice(e)) {
+                            "O Fire TV encerrou a conexão sem autorizar. Toque em Conectar e, na TV, " +
+                                "marque \"Sempre permitir deste computador\" e toque em OK. Se o aviso não " +
+                                "aparecer, desative e ative de novo a \"Depuração ADB\" no Fire TV."
+                        } else {
+                            "Não foi possível conectar (${e.message ?: e.javaClass.simpleName})."
+                        },
+                    )
+                    return@launch
                 }
             }
-            try {
-                val d = Dadb.create(target, PORT, keyPair)
-                val name = d.shell("settings get global device_name").output.trim()
-                hint.cancel()
-                dadb = d
-                autoReconnectUsed = false
-                _state.value = State(
-                    Status.CONECTADO,
-                    deviceName = name.takeIf { it.isNotBlank() && it != "null" } ?: "Fire TV",
-                )
-            } catch (e: Exception) {
-                hint.cancel()
-                closeQuietly()
-                _state.value = State(
-                    Status.ERRO,
-                    message = "Não foi possível conectar (${e.message ?: e.javaClass.simpleName}). " +
-                        "Se recusou o aviso na TV, tente de novo.",
-                )
-            }
         }
+    }
+
+    /** EOF/conexão resetada durante o aperto de mão = o Fire TV fechou a porta (falta autorização). */
+    private fun closedByDevice(e: Throwable): Boolean {
+        var t: Throwable? = e
+        while (t != null) {
+            if (t is EOFException || t is SocketException) return true
+            if (t.javaClass.simpleName == "AdbAuthException") return true
+            t = t.cause
+        }
+        return false
     }
 
     fun disconnect() {
@@ -231,6 +268,10 @@ class FireTvController(private val context: Context) {
 
     companion object {
         const val PORT = 5555
+        private const val AUTH_WAIT_MS = 90_000L
+        private const val RETRY_DELAY_MS = 2500L
+        private const val AUTH_HINT =
+            "Olhe para a TV: marque \"Sempre permitir deste computador\" e toque em OK."
     }
 }
 

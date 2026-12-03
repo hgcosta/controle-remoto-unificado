@@ -20,8 +20,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -33,6 +36,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -40,13 +44,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import br.com.controleunificado.RemoteViewModel
+import br.com.controleunificado.ir.IrCodes
+import br.com.controleunificado.ir.TvKey
 import br.com.controleunificado.net.NetworkScanner
+import br.com.controleunificado.samsung.SamsungTvController
 
 @Composable
 fun SettingsScreen(vm: RemoteViewModel) {
@@ -55,6 +64,8 @@ fun SettingsScreen(vm: RemoteViewModel) {
     val scanning by vm.scanning.collectAsStateWithLifecycle()
     val results by vm.scanResults.collectAsStateWithLifecycle()
     val savedMac by vm.tvMac.collectAsStateWithLifecycle()
+    val tvMode by vm.tvMode.collectAsStateWithLifecycle()
+    val irSet by vm.irSet.collectAsStateWithLifecycle()
 
     var fireIp by rememberSaveable { mutableStateOf(vm.prefs.fireIp) }
     var tvIp by rememberSaveable { mutableStateOf(vm.prefs.samsungIp) }
@@ -155,59 +166,20 @@ fun SettingsScreen(vm: RemoteViewModel) {
             )
         }
 
-        // ---------------------------------------------------------- Samsung
-        Section(title = "TV Samsung", color = SamsungColor) {
-            Steps(
-                "Como parear",
-                listOf(
-                    "Ligue a TV e deixe-a no mesmo Wi-Fi do celular.",
-                    "Veja o IP em Configurações › Geral › Rede › Status da rede › Configurações de IP.",
-                    "Toque em Parear: na TV aparece um aviso pedindo acesso — escolha \"Permitir\".",
-                    "Para ligar a TV pelo app, ative em Configurações › Geral › Rede › Configurações especialista › \"Ligar com celular\" (Power On with Mobile).",
-                ),
-            )
-            Spacer(Modifier.height(10.dp))
-            OutlinedTextField(
-                value = tvIp,
-                onValueChange = { tvIp = it.trim() },
-                label = { Text("IP da TV") },
-                placeholder = { Text("192.168.100.5") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
-                value = tvMac,
-                onValueChange = { tvMac = it.trim() },
-                label = { Text("MAC da TV (preenchido ao parear)") },
-                placeholder = { Text("AA:BB:CC:DD:EE:FF") },
-                supportingText = { Text("Usado para ligar a TV. Se ela estiver no cabo de rede, use o MAC do cabo.") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Button(
-                    onClick = { vm.pairTv(tvIp, tvMac) },
-                    enabled = tvIp.isNotBlank(),
-                    colors = ButtonDefaults.buttonColors(containerColor = SamsungColor),
-                ) { Text("Parear com a TV") }
-                Spacer(Modifier.width(8.dp))
-                TextButton(onClick = vm::forgetTv) { Text("Esquecer") }
+        // ---------------------------------------------------------- TV
+        Section(title = "TV", color = SamsungColor) {
+            ModeSelector(tvMode, vm::setTvMode)
+            Spacer(Modifier.height(12.dp))
+            if (tvMode == RemoteViewModel.TvMode.IR) {
+                IrSetup(vm, irSet)
+            } else {
+                SamsungSetup(vm, tv, savedMac, tvIp, { tvIp = it }, tvMac, { tvMac = it })
             }
-            if (tvMac.isNotBlank() && tvMac != savedMac) {
-                TextButton(onClick = { vm.saveMac(tvMac) }) { Text("Salvar MAC") }
-            }
-            StatusLine(
-                dot = tvDot(tv.status),
-                text = listOfNotNull(tvDetail(tv.status), tv.message).joinToString("\n"),
-            )
         }
 
         Section(title = "Como os botões funcionam", color = Color.White) {
             Text(
-                "• Energia, entrada, volume e mudo vão sempre para a TV Samsung. Segure a energia para desligar TV e Fire TV juntos.\n" +
+                "• Energia, entrada, volume e mudo vão sempre para a TV (por infravermelho ou Wi-Fi, conforme o modo acima). Segure a energia para desligar TV e Fire TV juntos.\n" +
                     "• Voltar/avançar, play/pause, dormir, teclado, voz e apps vão sempre para o Fire TV.\n" +
                     "• Setas, OK, voltar, início, menu, canais e números vão para o aparelho escolhido no seletor da tela Controle.",
                 color = Muted, fontSize = 13.sp,
@@ -215,6 +187,186 @@ fun SettingsScreen(vm: RemoteViewModel) {
         }
         Spacer(Modifier.height(8.dp))
     }
+}
+
+@Composable
+private fun ModeSelector(mode: RemoteViewModel.TvMode, onChange: (RemoteViewModel.TvMode) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Color(0xFF333333)).padding(4.dp),
+    ) {
+        listOf(
+            RemoteViewModel.TvMode.IR to "Infravermelho",
+            RemoteViewModel.TvMode.WIFI to "Wi-Fi (Samsung)",
+        ).forEach { (m, label) ->
+            val selected = m == mode
+            Box(
+                Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(if (selected) SamsungColor else Color.Transparent)
+                    .clickable { onChange(m) }
+                    .padding(vertical = 10.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(label, color = if (selected) Color.Black else Color.White, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+/** Assistente estilo "aponte o controle e toque": testa cada jogo de códigos até a TV responder. */
+@Composable
+private fun IrSetup(vm: RemoteViewModel, irSet: Int) {
+    if (!vm.irAvailable) {
+        Text(
+            "Este celular não tem emissor infravermelho, então não consegue controlar a TV por IR. " +
+                "Use o modo Wi-Fi (TVs Samsung) ou o volume pelo Fire TV.",
+            color = Muted, fontSize = 13.sp,
+        )
+        return
+    }
+    val sets = IrCodes.sets
+    var testing by rememberSaveable { mutableStateOf(false) }
+    var index by rememberSaveable { mutableIntStateOf(0) }
+
+    val saved = sets.getOrNull(irSet)
+    Text(
+        if (saved != null) "Controle salvo: ${saved.brand}" else "Nenhum controle configurado.",
+        color = Color.White,
+    )
+    Spacer(Modifier.height(8.dp))
+
+    if (!testing) {
+        Button(
+            onClick = { index = if (irSet in sets.indices) irSet else 0; testing = true },
+            colors = ButtonDefaults.buttonColors(containerColor = SamsungColor),
+        ) { Text(if (saved != null) "Configurar de novo" else "Configurar controle IR") }
+        return
+    }
+
+    Text(
+        "Aponte o celular para a TV e toque no botão. Veja se a TV respondeu.",
+        color = Color.White, fontSize = 15.sp, textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Spacer(Modifier.height(6.dp))
+    Text(
+        "Configuração ${index + 1}/${sets.size} · ${sets[index].brand}",
+        color = SamsungColor, fontSize = 14.sp, textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Spacer(Modifier.height(16.dp))
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        RoundAction(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Anterior", Modifier.weight(1f)) {
+            index = (index - 1 + sets.size) % sets.size
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(
+                Modifier
+                    .size(110.dp)
+                    .clip(CircleShape)
+                    .background(OkGreen)
+                    .clickable { vm.irTest(index, TvKey.POWER) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Filled.PowerSettingsNew, "Testar liga/desliga", tint = Color.White, modifier = Modifier.size(52.dp))
+            }
+            Spacer(Modifier.height(6.dp))
+            Text("Liga/Desliga", color = Color.White)
+        }
+        RoundAction(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Próxima", Modifier.weight(1f)) {
+            index = (index + 1) % sets.size
+        }
+    }
+    Spacer(Modifier.height(10.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+        TextButton(onClick = { vm.irTest(index, TvKey.VOL_DOWN) }) { Text("Testar volume −") }
+        TextButton(onClick = { vm.irTest(index, TvKey.VOL_UP) }) { Text("Testar volume +") }
+    }
+    Spacer(Modifier.height(6.dp))
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        TextButton(onClick = { testing = false }) { Text("Cancelar") }
+        Spacer(Modifier.weight(1f))
+        Button(
+            onClick = { vm.irSelect(index); testing = false },
+            colors = ButtonDefaults.buttonColors(containerColor = OkGreen),
+        ) { Text("A TV respondeu") }
+    }
+    Text(
+        "Se nenhuma configuração funcionar, sua marca ainda não está na lista. Marcas disponíveis: " +
+            sets.joinToString { it.brand } + ".",
+        color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp),
+    )
+}
+
+@Composable
+private fun RoundAction(icon: ImageVector, description: String, modifier: Modifier, onClick: () -> Unit) {
+    Box(modifier, contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.size(52.dp).clip(CircleShape).background(Color(0xFF333333)).clickable(onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, description, tint = Color.White)
+        }
+    }
+}
+
+@Composable
+private fun SamsungSetup(
+    vm: RemoteViewModel,
+    tv: SamsungTvController.State,
+    savedMac: String,
+    tvIp: String,
+    onTvIp: (String) -> Unit,
+    tvMac: String,
+    onTvMac: (String) -> Unit,
+) {
+    Steps(
+        "Como parear",
+        listOf(
+            "Ligue a TV e deixe-a no mesmo Wi-Fi do celular.",
+            "Veja o IP em Configurações › Geral › Rede › Status da rede › Configurações de IP.",
+            "Toque em Parear: na TV aparece um aviso pedindo acesso — escolha \"Permitir\".",
+            "Para ligar a TV pelo app, ative em Configurações › Geral › Rede › Configurações especialista › \"Ligar com celular\" (Power On with Mobile).",
+        ),
+    )
+    Spacer(Modifier.height(10.dp))
+    OutlinedTextField(
+        value = tvIp,
+        onValueChange = { onTvIp(it.trim()) },
+        label = { Text("IP da TV") },
+        placeholder = { Text("192.168.100.5") },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Spacer(Modifier.height(8.dp))
+    OutlinedTextField(
+        value = tvMac,
+        onValueChange = { onTvMac(it.trim()) },
+        label = { Text("MAC da TV (preenchido ao parear)") },
+        placeholder = { Text("AA:BB:CC:DD:EE:FF") },
+        supportingText = { Text("Usado para ligar a TV. Se ela estiver no cabo de rede, use o MAC do cabo.") },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Spacer(Modifier.height(10.dp))
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Button(
+            onClick = { vm.pairTv(tvIp, tvMac) },
+            enabled = tvIp.isNotBlank(),
+            colors = ButtonDefaults.buttonColors(containerColor = SamsungColor),
+        ) { Text("Parear com a TV") }
+        Spacer(Modifier.width(8.dp))
+        TextButton(onClick = vm::forgetTv) { Text("Esquecer") }
+    }
+    if (tvMac.isNotBlank() && tvMac != savedMac) {
+        TextButton(onClick = { vm.saveMac(tvMac) }) { Text("Salvar MAC") }
+    }
+    StatusLine(
+        dot = tvDot(tv.status),
+        text = listOfNotNull(tvDetail(tv.status), tv.message).joinToString("\n"),
+    )
 }
 
 @Composable

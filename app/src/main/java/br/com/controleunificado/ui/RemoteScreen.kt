@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import br.com.controleunificado.RemoteViewModel
 import br.com.controleunificado.firetv.FireTvController
+import br.com.controleunificado.ir.IrCodes
 import br.com.controleunificado.samsung.SamsungTvController
 
 private val MicBrush = Brush.linearGradient(listOf(Color(0xFFF7931E), Color(0xFFE6347A)))
@@ -73,6 +74,8 @@ private val MicBrush = Brush.linearGradient(listOf(Color(0xFFF7931E), Color(0xFF
 fun RemoteScreen(vm: RemoteViewModel, onOpenSettings: () -> Unit) {
     val fire by vm.fireState.collectAsStateWithLifecycle()
     val tv by vm.tvState.collectAsStateWithLifecycle()
+    val tvMode by vm.tvMode.collectAsStateWithLifecycle()
+    val irSet by vm.irSet.collectAsStateWithLifecycle()
     val target by vm.target.collectAsStateWithLifecycle()
     var showKeyboard by remember { mutableStateOf(false) }
     var showNumbers by remember { mutableStateOf(false) }
@@ -120,13 +123,28 @@ fun RemoteScreen(vm: RemoteViewModel, onOpenSettings: () -> Unit) {
                 onClick = { if (fire.status == FireTvController.Status.CONECTADO) vm.ensureConnected() else onOpenSettings() },
                 modifier = Modifier.weight(1f),
             )
-            StatusChip(
-                label = "TV Samsung",
-                detail = tvDetail(tv.status),
-                dotColor = tvDot(tv.status),
-                onClick = { if (tv.status == SamsungTvController.Status.CONECTADO) vm.ensureConnected() else onOpenSettings() },
-                modifier = Modifier.weight(1f),
-            )
+            if (tvMode == RemoteViewModel.TvMode.IR) {
+                val brand = IrCodes.sets.getOrNull(irSet)?.brand
+                StatusChip(
+                    label = "TV (IR)",
+                    detail = when {
+                        !vm.irAvailable -> "Sem emissor IR"
+                        brand != null -> brand
+                        else -> "Toque para configurar"
+                    },
+                    dotColor = if (vm.irAvailable && brand != null) OkGreen else Muted,
+                    onClick = { if (brand == null) onOpenSettings() },
+                    modifier = Modifier.weight(1f),
+                )
+            } else {
+                StatusChip(
+                    label = "TV Samsung",
+                    detail = tvDetail(tv.status),
+                    dotColor = tvDot(tv.status),
+                    onClick = { if (tv.status == SamsungTvController.Status.CONECTADO) vm.ensureConnected() else onOpenSettings() },
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
 
         Spacer(Modifier.height(20.dp))
