@@ -297,13 +297,16 @@ fun fireDetail(s: FireTvController.Status) = when (s) {
     FireTvController.Status.CONECTADO -> "Conectado"
     FireTvController.Status.CONECTANDO -> "Conectando…"
     FireTvController.Status.AGUARDANDO_AUTORIZACAO -> "Autorize na TV"
+    FireTvController.Status.AGUARDANDO_PIN -> "Digite o PIN"
     FireTvController.Status.ERRO -> "Sem conexão"
     FireTvController.Status.DESCONECTADO -> "Toque para configurar"
 }
 
 fun fireDot(s: FireTvController.Status) = when (s) {
     FireTvController.Status.CONECTADO -> OkGreen
-    FireTvController.Status.CONECTANDO, FireTvController.Status.AGUARDANDO_AUTORIZACAO -> Accent
+    FireTvController.Status.CONECTANDO,
+    FireTvController.Status.AGUARDANDO_AUTORIZACAO,
+    FireTvController.Status.AGUARDANDO_PIN -> Accent
     FireTvController.Status.ERRO -> Color(0xFFE53935)
     FireTvController.Status.DESCONECTADO -> Muted
 }

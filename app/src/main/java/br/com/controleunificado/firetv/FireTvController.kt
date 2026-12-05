@@ -31,7 +31,7 @@ import java.text.Normalizer
  */
 class FireTvController(private val context: Context) {
 
-    enum class Status { DESCONECTADO, CONECTANDO, AGUARDANDO_AUTORIZACAO, CONECTADO, ERRO }
+    enum class Status { DESCONECTADO, CONECTANDO, AGUARDANDO_AUTORIZACAO, AGUARDANDO_PIN, CONECTADO, ERRO }
 
     data class State(
         val status: Status = Status.DESCONECTADO,

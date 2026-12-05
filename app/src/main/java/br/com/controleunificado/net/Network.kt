@@ -35,7 +35,7 @@ fun localIpv4(): String? = try {
     null
 }
 
-/** Varre a sub-rede /24 do Wi-Fi atrás de TVs Samsung (porta 8001) e Fire TVs com ADB (porta 5555). */
+/** Varre a sub-rede /24 do Wi-Fi atrás de TVs Samsung (porta 8001) e Fire TVs (DIAL 8009 ou ADB 5555). */
 object NetworkScanner {
     enum class Type { FIRE_TV, SAMSUNG }
 
@@ -57,10 +57,27 @@ object NetworkScanner {
         if (isPortOpen(host, 8001, 400)) {
             SamsungTvController.fetchInfo(host)?.let { found += Found(host, Type.SAMSUNG, it.name) }
         }
-        if (isPortOpen(host, 5555, 400)) {
+        if (isPortOpen(host, 8009, 400) && isFireTvDial(host)) {
+            found += Found(host, Type.FIRE_TV, "Fire TV")
+        } else if (isPortOpen(host, 5555, 400)) {
             found += Found(host, Type.FIRE_TV, "Fire TV (ADB ativo)")
         }
         return found
+    }
+
+    /** O serviço DIAL do Fire TV conhece o app "FireTVRemote" (outros aparelhos na 8009 não). */
+    private fun isFireTvDial(host: String): Boolean = try {
+        val conn = java.net.URL("http://$host:8009/apps/FireTVRemote").openConnection() as java.net.HttpURLConnection
+        conn.connectTimeout = 800
+        conn.readTimeout = 1200
+        try {
+            conn.responseCode == 200 &&
+                conn.inputStream.bufferedReader().use { it.readText() }.contains("FireTVRemote")
+        } finally {
+            conn.disconnect()
+        }
+    } catch (_: Exception) {
+        false
     }
 }
 

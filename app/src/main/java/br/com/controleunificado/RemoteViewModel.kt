@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import br.com.controleunificado.data.Prefs
 import br.com.controleunificado.firetv.FireKeys
 import br.com.controleunificado.firetv.FireTvController
+import br.com.controleunificado.firetv.FireTvRemote
 import br.com.controleunificado.firetv.KnownApps
 import br.com.controleunificado.ir.IrCodes
 import br.com.controleunificado.ir.IrTvController
@@ -39,7 +40,7 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app) {
     data class AppEntry(val pkg: String, val label: String)
 
     val prefs = Prefs(app)
-    private val fire = FireTvController(app)
+    private val fire = FireTvRemote(app, prefs)
     private val tv = SamsungTvController()
     private val ir = IrTvController(app)
 
@@ -91,7 +92,9 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app) {
 
     fun ensureConnected() {
         val idle = setOf(FireTvController.Status.DESCONECTADO, FireTvController.Status.ERRO)
-        if (prefs.fireIp.isNotBlank() && fire.state.value.status in idle) fire.connect(prefs.fireIp)
+        if (prefs.fireIp.isNotBlank() && fire.state.value.status in idle) {
+            fire.connect(prefs.fireIp, allowPairing = false)
+        }
 
         val tvIdle = setOf(SamsungTvController.Status.DESCONECTADO, SamsungTvController.Status.ERRO)
         if (_tvMode.value == TvMode.WIFI && prefs.samsungIp.isNotBlank() && tv.state.value.status in tvIdle) {
@@ -103,6 +106,8 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app) {
         prefs.fireIp = ip.trim()
         fire.connect(ip)
     }
+
+    fun verifyFirePin(pin: String) = fire.verifyPin(pin)
 
     fun disconnectFire() = fire.disconnect()
 
@@ -249,7 +254,7 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app) {
     fun backspace() = fireKey(FireKeys.DEL)
 
     fun fireSettings() {
-        if (requireFire()) fire.shell("am start -a android.settings.SETTINGS")
+        if (requireFire()) fire.openSettings()
     }
 
     fun sendText(text: String) {
@@ -260,8 +265,8 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app) {
         if (!requireFire() || _appsLoading.value) return
         viewModelScope.launch {
             _appsLoading.value = true
-            val list = fire.listPackages()
-                .map { AppEntry(it, KnownApps.label(it)) }
+            val list = fire.listApps()
+                .map { (pkg, name) -> AppEntry(pkg, if (KnownApps.isKnown(pkg) || name.isNullOrBlank()) KnownApps.label(pkg) else name) }
                 .sortedWith(compareBy<AppEntry>({ !KnownApps.isKnown(it.pkg) }, { it.label.lowercase() }))
             _apps.value = list
             _appsLoading.value = false

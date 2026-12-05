@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import br.com.controleunificado.RemoteViewModel
+import br.com.controleunificado.firetv.FireTvController
 import br.com.controleunificado.ir.IrCodes
 import br.com.controleunificado.ir.TvKey
 import br.com.controleunificado.net.NetworkScanner
@@ -88,8 +89,7 @@ fun SettingsScreen(vm: RemoteViewModel) {
         // ---------------------------------------------------------- busca na rede
         Section(title = "Encontrar aparelhos", color = Accent) {
             Text(
-                "O celular precisa estar no mesmo Wi-Fi. A TV aparece só se estiver ligada; " +
-                    "o Fire TV aparece depois de ativar a Depuração ADB.",
+                "O celular precisa estar no mesmo Wi-Fi. A TV e o Fire TV aparecem só se estiverem ligados.",
                 color = Muted, fontSize = 13.sp,
             )
             Spacer(Modifier.height(10.dp))
@@ -128,13 +128,12 @@ fun SettingsScreen(vm: RemoteViewModel) {
         // ---------------------------------------------------------- Fire TV
         Section(title = "Fire TV Stick", color = FireColor) {
             Steps(
-                "Como ativar (uma vez só)",
+                "Como conectar",
                 listOf(
-                    "No Fire TV: Configurações › Meu Fire TV › Sobre.",
-                    "Clique 7 vezes no nome do aparelho até aparecer \"Você agora é um desenvolvedor\".",
-                    "Volte em Meu Fire TV › Opções do desenvolvedor e ative \"Depuração ADB\".",
-                    "Veja o IP em Meu Fire TV › Sobre › Rede (ex.: 192.168.100.9).",
-                    "Digite o IP abaixo e toque em Conectar. Na TV, marque \"Sempre permitir deste computador\" e toque em OK.",
+                    "Ligue o Fire TV e deixe-o no mesmo Wi-Fi do celular.",
+                    "Toque em Procurar na rede (ou digite o IP: Configurações › Meu Fire TV › Sobre › Rede).",
+                    "Toque em Conectar / Parear: aparece um PIN de 4 dígitos na TV.",
+                    "Digite o PIN aqui e toque em Confirmar. Pronto — não precisa ativar nada no Fire TV.",
                 ),
             )
             Spacer(Modifier.height(10.dp))
@@ -156,6 +155,26 @@ fun SettingsScreen(vm: RemoteViewModel) {
                 ) { Text("Conectar / Parear") }
                 Spacer(Modifier.width(8.dp))
                 TextButton(onClick = vm::disconnectFire) { Text("Desconectar") }
+            }
+            if (fire.status == FireTvController.Status.AGUARDANDO_PIN) {
+                var pin by rememberSaveable { mutableStateOf("") }
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = pin,
+                        onValueChange = { v -> pin = v.filter { it.isDigit() }.take(8) },
+                        label = { Text("PIN da TV") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Button(
+                        onClick = { vm.verifyFirePin(pin) },
+                        enabled = pin.length >= 4,
+                        colors = ButtonDefaults.buttonColors(containerColor = FireColor),
+                    ) { Text("Confirmar") }
+                }
             }
             StatusLine(
                 dot = fireDot(fire.status),

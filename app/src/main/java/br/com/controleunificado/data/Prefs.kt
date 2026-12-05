@@ -12,6 +12,11 @@ class Prefs(context: Context) {
         get() = str("fire_ip")
         set(v) = put("fire_ip", v)
 
+    /** Token da API local do Fire TV, recebido ao confirmar o PIN. */
+    var fireToken: String
+        get() = str("fire_token")
+        set(v) = put("fire_token", v)
+
     var samsungIp: String
         get() = str("samsung_ip")
         set(v) = put("samsung_ip", v)
